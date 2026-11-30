@@ -5,6 +5,7 @@ import { CATEGORY_COLOR, CATEGORY_LABEL } from "@/lib/categories";
 import { loadMonthlySpend, type MonthlySpend as Spend } from "@/lib/data/dashboard";
 import { formatPence } from "@/lib/money";
 import { createBrowserSupabase } from "@/lib/supabase/browser";
+import { useRefreshOnReturn } from "@/lib/use-refresh-on-return";
 
 const thisMonth = () => new Date().toISOString().slice(0, 7);
 
@@ -19,12 +20,30 @@ export function MonthlySpend() {
   const [spend, setSpend] = useState<Spend | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // Bumped on return to the app: reloads in place, without the "loading" flash.
+  const [refreshCount, setRefreshCount] = useState(0);
+  useRefreshOnReturn(() => setRefreshCount((n) => n + 1));
+
   useEffect(() => {
-    setSpend(null);
+    let stale = false;
     loadMonthlySpend(createBrowserSupabase(), month)
-      .then(setSpend)
-      .catch((e) => setError((e as Error).message));
-  }, [month]);
+      .then((s) => {
+        if (stale) return;
+        setSpend(s);
+        setError(null);
+      })
+      .catch((e) => {
+        if (!stale) setError((e as Error).message);
+      });
+    return () => {
+      stale = true;
+    };
+  }, [month, refreshCount]);
+
+  function goToMonth(delta: number) {
+    setSpend(null);
+    setMonth((x) => shift(x, delta));
+  }
 
   const [y, m] = month.split("-");
   const max = Math.max(1, ...(spend?.byCategory.map((c) => c.pence) ?? [1]));
@@ -32,11 +51,11 @@ export function MonthlySpend() {
   return (
     <section className="card flex flex-col gap-4 p-4">
       <div className="flex items-center justify-between">
-        <button className="px-2 text-xl text-muted" onClick={() => setMonth((x) => shift(x, -1))} aria-label="上个月">‹</button>
+        <button className="px-2 text-xl text-muted" onClick={() => goToMonth(-1)} aria-label="上个月">‹</button>
         <h2 className="font-semibold">{y}年{Number(m)}月 我的支出</h2>
         <button
           className="px-2 text-xl text-muted disabled:opacity-30"
-          onClick={() => setMonth((x) => shift(x, 1))}
+          onClick={() => goToMonth(1)}
           disabled={month >= thisMonth()}
           aria-label="下个月"
         >

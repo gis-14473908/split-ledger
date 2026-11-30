@@ -15,6 +15,7 @@ import type { Contact } from "@/lib/db/types";
 import { formatCnDate } from "@/lib/dates";
 import { formatPence, parsePounds } from "@/lib/money";
 import { createBrowserSupabase } from "@/lib/supabase/browser";
+import { useRefreshOnReturn } from "@/lib/use-refresh-on-return";
 
 type Detail = { contact: Contact; entries: LedgerEntry[]; balance: number };
 
@@ -35,6 +36,7 @@ export default function ContactPage({ params }: { params: Promise<{ id: string }
   const load = useCallback(() => {
     loadContactDetail(sb, id)
       .then((d) => {
+        setError(null);
         setDetail(d);
         setDirection(d.balance >= 0 ? "in" : "out");
         setAmount(d.balance ? (Math.abs(d.balance) / 100).toFixed(2) : "");
@@ -43,6 +45,10 @@ export default function ContactPage({ params }: { params: Promise<{ id: string }
   }, [sb, id]);
 
   useEffect(load, [load]);
+  // Reloading resets the repayment form and shifts the rows, so wait while one is open.
+  useRefreshOnReturn(() => {
+    if (!settling && !editing) load();
+  });
 
   async function saveSettlement(e: React.FormEvent) {
     e.preventDefault();

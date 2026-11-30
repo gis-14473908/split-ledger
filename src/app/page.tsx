@@ -8,6 +8,7 @@ import { MonthlySpend } from "@/components/dashboard/MonthlySpend";
 import { loadBalances, type BalanceRow } from "@/lib/data/dashboard";
 import { formatPence } from "@/lib/money";
 import { createBrowserSupabase } from "@/lib/supabase/browser";
+import { useRefreshOnReturn } from "@/lib/use-refresh-on-return";
 
 export default function Dashboard() {
   const [rows, setRows] = useState<BalanceRow[] | null>(null);
@@ -18,12 +19,30 @@ export default function Dashboard() {
 
   const reload = () =>
     loadBalances(createBrowserSupabase())
-      .then(setRows)
+      .then((r) => {
+        setRows(r);
+        setError(null);
+      })
       .catch((e) => setError((e as Error).message));
+
+  const loadPending = () =>
+    createBrowserSupabase()
+      .from("transactions")
+      .select("id", { count: "exact", head: true })
+      .eq("status", "pending")
+      .then(({ count, error }) => {
+        if (!error) setPending(count ?? 0);
+      });
+
+  useRefreshOnReturn(() => {
+    reload();
+    loadPending();
+  });
 
   useEffect(() => {
     const sb = createBrowserSupabase();
     reload();
+    loadPending();
     // First visit with nothing in the ledger: offer to add friends and old debts.
     Promise.all([
       sb.from("contacts").select("id", { count: "exact", head: true }),
@@ -35,10 +54,6 @@ export default function Dashboard() {
       } catch {}
       if (!dismissed && c.count === 0 && t.count === 0) setOnboarding(true);
     });
-    sb.from("transactions")
-      .select("id", { count: "exact", head: true })
-      .eq("status", "pending")
-      .then(({ count }) => setPending(count ?? 0));
   }, []);
 
   function finishOnboarding() {
